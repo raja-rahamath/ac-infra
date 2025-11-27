@@ -1,0 +1,96 @@
+version: '3.9'
+
+# Production docker-compose for reference
+# In production, use Kubernetes or managed services
+
+services:
+  api:
+    build:
+      context: ../../agentcare-api
+      dockerfile: Dockerfile
+    container_name: agentcare-api
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://agentcare:${DB_PASSWORD}@postgres:5432/agentcare
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: ${JWT_SECRET}
+    ports:
+      - "3001:3001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - agentcare-network
+
+  ai-service:
+    build:
+      context: ../../agentcare-ai
+      dockerfile: Dockerfile
+    container_name: agentcare-ai
+    environment:
+      APP_ENV: production
+      DATABASE_URL: postgresql://agentcare:${DB_PASSWORD}@postgres:5432/agentcare
+      REDIS_URL: redis://redis:6379
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+    ports:
+      - "8000:8000"
+    depends_on:
+      - postgres
+      - redis
+    networks:
+      - agentcare-network
+
+  landing:
+    build:
+      context: ../../agentcare-web/apps/landing
+      dockerfile: Dockerfile
+    container_name: agentcare-landing
+    environment:
+      NEXT_PUBLIC_API_URL: http://api:3001
+    ports:
+      - "3000:3000"
+    depends_on:
+      - api
+    networks:
+      - agentcare-network
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: agentcare-postgres
+    environment:
+      POSTGRES_USER: agentcare
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: agentcare
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agentcare"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - agentcare-network
+
+  redis:
+    image: redis:7-alpine
+    container_name: agentcare-redis
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD}
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - agentcare-network
+
+volumes:
+  postgres_data:
+  redis_data:
+
+networks:
+  agentcare-network:
+    driver: bridge
